@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import re
+import html
 from collections import Counter
 from datetime import datetime
 
@@ -9,56 +10,47 @@ from datetime import datetime
 # ==========================================
 
 st.set_page_config(
-    page_title="Cloud IDS/IPS",
+    page_title="Cloud-Based IDS/IPS",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
 # ==========================================
-# PROFESSIONAL DARK DESIGN
+# CUSTOM DARK THEME
 # ==========================================
 
 st.markdown("""
 <style>
 
-/* Main background */
 .stApp {
-    background: #071426;
-    color: #FFFFFF !important;
+    background-color: #081525;
+    color: #FFFFFF;
 }
 
-/* Force white text everywhere */
-.stApp,
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1250px;
+}
+
 .stApp p,
 .stApp span,
 .stApp label,
-.stApp div,
 .stApp li,
 .stApp h1,
 .stApp h2,
 .stApp h3,
 .stApp h4,
-.stApp small,
-.stApp strong {
+.stApp small {
     color: #FFFFFF !important;
 }
 
-/* Main headings */
-h1, h2, h3 {
-    font-weight: 700 !important;
-}
-
-/* Main content */
-.block-container {
-    padding-top: 2rem;
-    padding-bottom: 3rem;
-}
-
 /* Sidebar */
+
 [data-testid="stSidebar"] {
-    background: #10243E !important;
-    border-right: 1px solid #244568;
+    background-color: #10243B;
+    border-right: 1px solid #294764;
 }
 
 [data-testid="stSidebar"] * {
@@ -66,129 +58,159 @@ h1, h2, h3 {
 }
 
 /* Header */
-.main-header {
-    background: linear-gradient(120deg, #102F50, #145B86);
-    padding: 30px;
+
+.header-box {
+    background: linear-gradient(120deg, #123456, #176B9B);
+    border: 1px solid #317BA9;
     border-radius: 18px;
-    border: 1px solid #3175A5;
+    padding: 28px;
     margin-bottom: 25px;
-    box-shadow: 0 5px 20px rgba(0,0,0,0.25);
 }
 
-.main-header h1 {
+.header-box h1 {
     color: #FFFFFF !important;
-    font-size: 32px;
-    margin-bottom: 8px;
+    font-size: 30px;
+    margin: 0 0 10px 0;
 }
 
-.main-header p {
+.header-box p {
     color: #FFFFFF !important;
-    font-size: 16px;
+    font-size: 15px;
+    margin: 5px 0;
 }
 
 /* Metric cards */
+
 [data-testid="stMetric"] {
-    background: #142D49 !important;
-    padding: 22px;
-    border-radius: 15px;
-    border: 1px solid #285277;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-}
-
-[data-testid="stMetricLabel"],
-[data-testid="stMetricValue"],
-[data-testid="stMetricDelta"] {
-    color: #FFFFFF !important;
-}
-
-/* Buttons */
-.stButton > button,
-.stDownloadButton > button {
-    background: #1769AA !important;
-    color: #FFFFFF !important;
-    border: 1px solid #398BC8 !important;
-    border-radius: 9px !important;
-    font-weight: bold;
-    padding: 9px 18px;
-}
-
-.stButton > button:hover,
-.stDownloadButton > button:hover {
-    background: #2388CF !important;
-    color: #FFFFFF !important;
-}
-
-/* File uploader */
-[data-testid="stFileUploader"] {
-    background: #142D49 !important;
-    border: 1px dashed #4388B8 !important;
+    background: #142B45;
+    border: 1px solid #315574;
     border-radius: 14px;
     padding: 18px;
 }
 
-[data-testid="stFileUploader"] section {
-    background: #142D49 !important;
-}
-
-[data-testid="stFileUploader"] button {
-    background: #1769AA !important;
+[data-testid="stMetricLabel"],
+[data-testid="stMetricValue"] {
     color: #FFFFFF !important;
 }
 
-/* Input fields */
-.stTextInput input,
-.stTextArea textarea,
-.stSelectbox div[data-baseweb="select"] {
-    background: #142D49 !important;
+/* Buttons */
+
+.stButton > button,
+.stDownloadButton > button {
+    background-color: #1769AA !important;
     color: #FFFFFF !important;
+    border: 1px solid #398BC8 !important;
+    border-radius: 9px !important;
+    font-weight: bold;
 }
 
-/* Radio buttons */
-.stRadio label {
-    color: #FFFFFF !important;
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    background-color: #2388CF !important;
 }
 
-/* Dataframe and tables */
-[data-testid="stDataFrame"],
-[data-testid="stTable"] {
-    background: #142D49 !important;
+/* File uploader */
+
+[data-testid="stFileUploader"] {
+    background: #142B45;
+    border: 1px dashed #4A91C0;
+    border-radius: 14px;
+    padding: 15px;
+}
+
+[data-testid="stFileUploader"] * {
     color: #FFFFFF !important;
 }
 
 /* Alerts */
+
 [data-testid="stAlert"] {
-    background: #142D49 !important;
+    background: #142B45;
     border-radius: 12px;
-    border: 1px solid #3175A5;
+    border: 1px solid #315574;
 }
 
 [data-testid="stAlert"] * {
     color: #FFFFFF !important;
 }
 
-/* Expander */
-[data-testid="stExpander"] {
-    background: #142D49 !important;
-    border: 1px solid #285277 !important;
-    border-radius: 12px;
-}
+/* Select and radio */
 
-[data-testid="stExpander"] * {
+.stRadio label,
+.stSelectbox label {
     color: #FFFFFF !important;
 }
 
-/* Divider */
-hr {
-    border-color: #285277 !important;
+/* Section spacing */
+
+.section-title {
+    color: #FFFFFF;
+    font-size: 21px;
+    font-weight: bold;
+    margin-top: 15px;
+    margin-bottom: 15px;
 }
 
-/* Footer */
+hr {
+    border-color: #294764;
+}
+
+/* Custom chart */
+
+.chart-container {
+    background: #10243B;
+    border: 1px solid #294764;
+    border-radius: 15px;
+    padding: 22px;
+    margin-top: 10px;
+}
+
+.chart-row {
+    margin-bottom: 22px;
+}
+
+.chart-label {
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+}
+
+.chart-track {
+    width: 100%;
+    height: 25px;
+    background: #233D58;
+    border-radius: 7px;
+    overflow: hidden;
+}
+
+.chart-bar {
+    height: 25px;
+    background: linear-gradient(90deg, #1687D4, #42B6F5);
+    border-radius: 7px;
+    min-width: 3px;
+}
+
+.chart-value {
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: bold;
+    margin-top: 5px;
+}
+
+.chart-note {
+    color: #D8E7F5;
+    font-size: 12px;
+    margin-top: 12px;
+}
+
 .footer {
     text-align: center;
-    color: #FFFFFF !important;
+    color: #FFFFFF;
+    border-top: 1px solid #294764;
     padding: 20px;
     margin-top: 35px;
-    border-top: 1px solid #285277;
 }
 
 </style>
@@ -208,10 +230,10 @@ if "history" not in st.session_state:
 # ==========================================
 
 st.markdown("""
-<div class="main-header">
+<div class="header-box">
     <h1>🛡️ CLOUD-BASED IDS/IPS</h1>
     <p>Intrusion Detection and Prevention System</p>
-    <p>Advanced Security Log Analysis & Threat Detection</p>
+    <p>Security Log Analysis | Suspicious Activity Detection</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -225,11 +247,7 @@ st.sidebar.markdown("---")
 
 page = st.sidebar.radio(
     "MAIN MENU",
-    [
-        "Dashboard",
-        "Attack History",
-        "About System"
-    ]
+    ["Dashboard", "Attack History", "About System"]
 )
 
 st.sidebar.markdown("---")
@@ -237,11 +255,11 @@ st.sidebar.markdown("### SYSTEM STATUS")
 st.sidebar.success("Application Online")
 
 st.sidebar.markdown("---")
-st.sidebar.caption("Cloud IDS/IPS | Cyber Security Project")
+st.sidebar.caption("Cyber Security Project")
 
 
 # ==========================================
-# LOG ANALYSIS
+# LOG ANALYSIS FUNCTION
 # ==========================================
 
 def analyze_logs(content):
@@ -290,22 +308,80 @@ def analyze_logs(content):
 
 
 # ==========================================
+# CUSTOM HORIZONTAL CHART
+# ==========================================
+
+def display_ip_chart(ip_counter):
+
+    st.markdown(
+        '<div class="section-title">📊 FAILED LOGIN ATTEMPTS</div>',
+        unsafe_allow_html=True
+    )
+
+    if not ip_counter:
+        st.info("No failed login attempts with IP addresses found.")
+        return
+
+    max_value = max(ip_counter.values())
+
+    sorted_ips = sorted(
+        ip_counter.items(),
+        key=lambda item: item[1],
+        reverse=True
+    )
+
+    chart_html = """
+    <div class="chart-container">
+    """
+
+    for ip, count in sorted_ips:
+
+        width = max(3, (count / max_value) * 100)
+
+        safe_ip = html.escape(ip)
+
+        chart_html += f"""
+        <div class="chart-row">
+            <div class="chart-label">{safe_ip}</div>
+            <div class="chart-track">
+                <div class="chart-bar" style="width:{width:.2f}%;">
+                </div>
+            </div>
+            <div class="chart-value">
+                {count} failed attempts
+            </div>
+        </div>
+        """
+
+    chart_html += """
+        <div class="chart-note">
+            Longer bars represent more failed login attempts.
+        </div>
+    </div>
+    """
+
+    st.markdown(chart_html, unsafe_allow_html=True)
+
+
+# ==========================================
 # DASHBOARD PAGE
 # ==========================================
 
 if page == "Dashboard":
 
-    st.subheader("📊 Security Dashboard")
+    st.markdown(
+        '<div class="section-title">📊 SECURITY DASHBOARD</div>',
+        unsafe_allow_html=True
+    )
 
     st.write(
-        "Upload your login log file to analyze activities "
-        "and detect suspicious login attempts."
+        "Upload a login log file to analyze login activities "
+        "and identify suspicious IP addresses."
     )
 
     uploaded_file = st.file_uploader(
         "📂 Upload Security Log File",
-        type=["txt", "log"],
-        help="Supported formats: TXT and LOG"
+        type=["txt", "log"]
     )
 
     if uploaded_file is not None:
@@ -323,10 +399,14 @@ if page == "Dashboard":
             suspicious_ips
         ) = analyze_logs(content)
 
-        st.success("File analyzed successfully!")
+        st.success("File uploaded and analyzed successfully.")
 
         st.markdown("---")
-        st.subheader("📈 ANALYSIS OVERVIEW")
+
+        st.markdown(
+            '<div class="section-title">📈 ANALYSIS OVERVIEW</div>',
+            unsafe_allow_html=True
+        )
 
         col1, col2, col3, col4 = st.columns(4)
 
@@ -342,11 +422,14 @@ if page == "Dashboard":
         with col4:
             st.metric("SUSPICIOUS IPs", len(suspicious_ips))
 
-        st.markdown("---")
-
         # Threat detection
 
-        st.subheader("🚨 THREAT DETECTION")
+        st.markdown("---")
+
+        st.markdown(
+            '<div class="section-title">🚨 THREAT DETECTION</div>',
+            unsafe_allow_html=True
+        )
 
         if suspicious_ips:
 
@@ -355,29 +438,40 @@ if page == "Dashboard":
             for ip, count in suspicious_ips.items():
 
                 st.warning(
-                    f"IP ADDRESS: {ip} | FAILED ATTEMPTS: {count}"
+                    f"IP ADDRESS: {ip} | "
+                    f"FAILED ATTEMPTS: {count}"
                 )
 
-                record = {
-                    "IP Address": ip,
-                    "Failed Attempts": count,
-                    "Attack Type": "Possible Brute Force",
-                    "Detection Time": datetime.now().strftime(
-                        "%Y-%m-%d %H:%M:%S"
-                    )
-                }
+                # Avoid duplicate history records
+                existing = any(
+                    item["IP Address"] == ip
+                    and item["Failed Attempts"] == count
+                    for item in st.session_state.history
+                )
 
-                if record not in st.session_state.history:
-                    st.session_state.history.append(record)
+                if not existing:
+
+                    st.session_state.history.append({
+                        "IP Address": ip,
+                        "Failed Attempts": count,
+                        "Attack Type": "Possible Brute Force",
+                        "Detection Time": datetime.now().strftime(
+                            "%Y-%m-%d %H:%M:%S"
+                        )
+                    })
 
         else:
 
             st.success("No suspicious IP addresses detected.")
 
-        # IP table
+        # IP address table
 
         st.markdown("---")
-        st.subheader("🌐 IP ADDRESS ANALYSIS")
+
+        st.markdown(
+            '<div class="section-title">🌐 IP ADDRESS ANALYSIS</div>',
+            unsafe_allow_html=True
+        )
 
         if ip_counter:
 
@@ -401,23 +495,24 @@ if page == "Dashboard":
                 hide_index=True
             )
 
-            st.markdown("---")
-            st.subheader("📊 FAILED LOGIN ATTEMPTS CHART")
-
-            chart_df = ip_df.set_index("IP Address")[
-                ["Failed Attempts"]
-            ]
-
-            st.bar_chart(chart_df)
-
         else:
 
             st.info("No IP addresses found in the uploaded file.")
 
-        # Report
+        # Chart
 
         st.markdown("---")
-        st.subheader("📥 DOWNLOAD SECURITY REPORT")
+
+        display_ip_chart(ip_counter)
+
+        # Download report
+
+        st.markdown("---")
+
+        st.markdown(
+            '<div class="section-title">📥 SECURITY REPORT</div>',
+            unsafe_allow_html=True
+        )
 
         report_df = pd.DataFrame(
             list(ip_counter.items()),
@@ -437,7 +532,7 @@ if page == "Dashboard":
         ).encode("utf-8-sig")
 
         st.download_button(
-            "⬇️ Download CSV Report",
+            label="⬇️ Download CSV Report",
             data=csv_data,
             file_name="security_report.csv",
             mime="text/csv"
@@ -450,7 +545,10 @@ if page == "Dashboard":
 
 elif page == "Attack History":
 
-    st.subheader("🚨 ATTACK HISTORY")
+    st.markdown(
+        '<div class="section-title">🚨 ATTACK HISTORY</div>',
+        unsafe_allow_html=True
+    )
 
     st.write(
         "View suspicious activities detected during "
@@ -481,6 +579,7 @@ elif page == "Attack History":
         )
 
         if st.button("Clear Attack History"):
+
             st.session_state.history = []
             st.rerun()
 
@@ -495,13 +594,17 @@ elif page == "Attack History":
 
 elif page == "About System":
 
-    st.subheader("ℹ️ ABOUT THE SYSTEM")
+    st.markdown(
+        '<div class="section-title">ℹ️ ABOUT THE SYSTEM</div>',
+        unsafe_allow_html=True
+    )
 
     st.markdown("""
     ### 🛡️ Cloud-Based Intrusion Detection and Prevention System
 
-    This project is a cloud-hosted security prototype designed
-    to analyze login log files and identify suspicious activities.
+    This project is a cloud-hosted security prototype that
+    analyzes uploaded login log files to identify suspicious
+    login activities.
 
     ---
 
@@ -512,7 +615,7 @@ elif page == "About System":
     - Identify suspicious IP addresses.
     - Detect possible Brute Force attacks.
     - Display security analysis and charts.
-    - Generate downloadable security reports.
+    - Generate downloadable CSV reports.
 
     ---
 
@@ -521,7 +624,7 @@ elif page == "About System":
     The system counts failed login attempts associated with
     each IP address.
 
-    If an IP address has five or more failed login attempts,
+    If an IP address has five or more failed attempts,
     it is classified as suspicious.
 
     ---
@@ -541,6 +644,7 @@ elif page == "About System":
     To demonstrate how log analysis can help identify
     suspicious login behavior and support security monitoring.
     """)
+
 
 # ==========================================
 # FOOTER
