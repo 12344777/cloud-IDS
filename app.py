@@ -1,740 +1,602 @@
 import streamlit as st
 import pandas as pd
-import re
-import sqlite3
-import ipaddress
-from datetime import datetime
-from collections import defaultdict
+from supabase import create_client
+from datetime import datetime, timedelta, timezone
 
 # ==========================================
-# PAGE CONFIGURATION
+# PAGE CONFIG
 # ==========================================
 
 st.set_page_config(
-    page_title="Cloud Security Center",
+    page_title="Cloud IDS | Live Security Center",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
 # ==========================================
-# DATABASE
-# ==========================================
-
-DB_NAME = "security_logs.db"
-
-def get_connection():
-    return sqlite3.connect(DB_NAME)
-
-def initialize_database():
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS analyses (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            filename TEXT,
-            analysis_time TEXT,
-            total_lines INTEGER,
-            failed_attempts INTEGER,
-            successful_logins INTEGER,
-            suspicious_ips INTEGER
-        )
-    """)
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS detections (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            analysis_id INTEGER,
-            ip_address TEXT,
-            failed_attempts INTEGER,
-            successful_logins INTEGER,
-            unique_users INTEGER,
-            attack_type TEXT,
-            severity TEXT,
-            reason TEXT,
-            FOREIGN KEY (analysis_id) REFERENCES analyses(id)
-        )
-    """)
-
-    conn.commit()
-    conn.close()
-
-
-def save_analysis(filename, total_lines, failed, successful, detections):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("""
-        INSERT INTO analyses
-        (filename, analysis_time, total_lines,
-         failed_attempts, successful_logins, suspicious_ips)
-        VALUES (?, ?, ?, ?, ?, ?)
-    """, (
-        filename,
-        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        total_lines,
-        failed,
-        successful,
-        len(detections)
-    ))
-
-    analysis_id = cursor.lastrowid
-
-    for item in detections:
-        cursor.execute("""
-            INSERT INTO detections
-            (analysis_id, ip_address, failed_attempts,
-             successful_logins, unique_users,
-             attack_type, severity, reason)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            analysis_id,
-            item["IP Address"],
-            item["Failed Attempts"],
-            item["Successful Logins"],
-            item["Unique Users"],
-            item["Attack Type"],
-            item["Severity"],
-            item["Reason"]
-        ))
-
-    conn.commit()
-    conn.close()
-
-
-def get_analysis_history():
-    conn = get_connection()
-    df = pd.read_sql_query(
-        "SELECT * FROM analyses ORDER BY id DESC",
-        conn
-    )
-    conn.close()
-    return df
-
-
-def get_detection_history():
-    conn = get_connection()
-    df = pd.read_sql_query(
-        "SELECT * FROM detections ORDER BY id DESC",
-        conn
-    )
-    conn.close()
-    return df
-
-
-def clear_history():
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM detections")
-    cursor.execute("DELETE FROM analyses")
-    conn.commit()
-    conn.close()
-
-
-initialize_database()
-
-# ==========================================
-# CUSTOM DESIGN
+# DESIGN
 # ==========================================
 
 st.markdown("""
 <style>
-
 .stApp {
-    background-color: #081525;
+    background: #071321;
     color: #FFFFFF;
 }
-
 .block-container {
+    max-width: 1500px;
     padding-top: 2rem;
-    padding-bottom: 3rem;
-    max-width: 1400px;
 }
-
 [data-testid="stSidebar"] {
-    background-color: #10243B;
+    background: #10243B;
 }
-
 [data-testid="stSidebar"] * {
     color: white !important;
 }
-
-h1, h2, h3, h4, p, label {
-    color: #FFFFFF;
+h1, h2, h3, p, label {
+    color: white;
 }
-
-.header-box {
-    background: linear-gradient(120deg, #123456, #176B9B);
-    border: 1px solid #317BA9;
+.hero {
+    background: linear-gradient(120deg,#102B48,#126B9B);
+    border: 1px solid #287EAE;
     border-radius: 16px;
     padding: 25px;
-    margin-bottom: 25px;
+    margin-bottom: 20px;
 }
-
-.header-box h1 {
-    color: white !important;
-    font-size: 30px;
-    margin-bottom: 8px;
+.hero h1 {
+    color: white;
+    margin-bottom: 5px;
 }
-
-.header-box p {
-    color: #D8EAF7 !important;
-    font-size: 15px;
+.hero p {
+    color: #D7EAF7;
 }
-
 [data-testid="stMetric"] {
     background: #142B45;
     border: 1px solid #315574;
-    border-radius: 14px;
-    padding: 18px;
+    border-radius: 13px;
+    padding: 16px;
 }
-
 [data-testid="stMetricLabel"] {
     color: #B9D5EA !important;
 }
-
 [data-testid="stMetricValue"] {
     color: white !important;
 }
-
-.stButton > button,
-.stDownloadButton > button {
-    background-color: #1769AA;
-    color: white;
-    border: none;
-    border-radius: 9px;
-    font-weight: bold;
-    padding: 10px 18px;
-}
-
-.stButton > button:hover,
-.stDownloadButton > button:hover {
-    background-color: #2388CF;
-    color: white;
-}
-
-[data-testid="stFileUploader"] {
-    background: #142B45;
-    border: 1px dashed #4A91C0;
-    border-radius: 12px;
-    padding: 15px;
-}
-
-[data-testid="stAlert"] {
-    background: #142B45;
-    border-radius: 12px;
-}
-
 .section-title {
     color: #65C5FF;
-    font-size: 22px;
-    font-weight: bold;
-    margin-top: 20px;
-    margin-bottom: 15px;
+    font-size: 21px;
+    font-weight: 700;
+    margin: 20px 0 12px 0;
 }
-
+.stButton button, .stDownloadButton button {
+    background: #1769AA;
+    color: white;
+    border: 0;
+    border-radius: 9px;
+}
 hr {
     border-color: #294764;
 }
-
-.footer {
-    text-align: center;
-    color: #AFC8DC;
-    border-top: 1px solid #294764;
-    padding: 20px;
-    margin-top: 40px;
-}
-
 </style>
 """, unsafe_allow_html=True)
 
 # ==========================================
-# HEADER
+# AUTHENTICATION
 # ==========================================
 
-st.markdown("""
-<div class="header-box">
-    <h1>🛡️ CLOUD SECURITY CENTER</h1>
-    <p>
-        Intelligent Security Monitoring and
-        Intrusion Detection System
-    </p>
-    <p>Analyze logs • Detect threats • Monitor suspicious IPs</p>
-</div>
-""", unsafe_allow_html=True)
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+
+try:
+    dashboard_password = st.secrets["DASHBOARD_PASSWORD"]
+except Exception:
+    st.error(
+        "Dashboard password is not configured. "
+        "Add DASHBOARD_PASSWORD in Streamlit Cloud Secrets."
+    )
+    st.stop()
+
+if not st.session_state.authenticated:
+    st.markdown("""
+    <div class="hero">
+        <h1>🛡️ CLOUD SECURITY CENTER</h1>
+        <p>Secure access to the live intrusion detection dashboard.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    entered_password = st.text_input(
+        "Dashboard Password",
+        type="password"
+    )
+
+    if st.button("Login", use_container_width=True):
+        if entered_password == dashboard_password:
+            st.session_state.authenticated = True
+            st.rerun()
+        else:
+            st.error("Incorrect password.")
+
+    st.stop()
 
 # ==========================================
-# SIDEBAR
+# SUPABASE CONNECTION
 # ==========================================
 
-st.sidebar.title("🛡️ SECURITY CENTER")
-st.sidebar.markdown("---")
+@st.cache_resource
+def get_database():
+    url = st.secrets["SUPABASE_URL"]
+    key = st.secrets["SUPABASE_KEY"]
+    return create_client(url, key)
 
-page = st.sidebar.radio(
-    "NAVIGATION",
-    [
-        "Dashboard",
-        "Attack History",
-        "About System"
-    ]
-)
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("SYSTEM STATUS")
-st.sidebar.success("Application Online")
-st.sidebar.caption("Cloud-Based Cyber Security Project")
-
-if "current_result" not in st.session_state:
-    st.session_state.current_result = None
+try:
+    db = get_database()
+except Exception as error:
+    st.error(f"Database connection error: {error}")
+    st.stop()
 
 # ==========================================
-# LOG ANALYSIS ENGINE
+# LOAD EVENTS
 # ==========================================
 
-IP_PATTERN = re.compile(
-    r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])'
-)
+def load_events():
+    response = (
+        db.table("security_events")
+        .select("*")
+        .order("event_time", desc=True)
+        .limit(2000)
+        .execute()
+    )
 
-FAILED_PATTERNS = [
-    "failed password",
-    "failed publickey",
-    "authentication failure",
-    "invalid user"
-]
+    rows = response.data or []
+    df = pd.DataFrame(rows)
 
-SUCCESS_PATTERNS = [
-    "accepted password",
-    "accepted publickey"
-]
-
-
-def extract_ip(line):
-    candidates = IP_PATTERN.findall(line)
-
-    for candidate in candidates:
-        try:
-            ipaddress.ip_address(candidate)
-            return candidate
-        except ValueError:
-            continue
-
-    return None
-
-
-def extract_username(line):
-    patterns = [
-        r"Failed password for (?:invalid user )?(\S+) from",
-        r"Invalid user (\S+) from",
-        r"Accepted (?:password|publickey) for (\S+) from",
-        r"user=(\S+)"
-    ]
-
-    for pattern in patterns:
-        match = re.search(pattern, line, re.IGNORECASE)
-        if match:
-            return match.group(1).strip()
-
-    return "Unknown"
-
-
-def analyze_logs(content, threshold):
-    lines = content.splitlines()
-
-    ip_data = defaultdict(lambda: {
-        "failed": 0,
-        "successful": 0,
-        "users": set()
-    })
-
-    for line in lines:
-        lower_line = line.lower()
-        ip = extract_ip(line)
-
-        if not ip:
-            continue
-
-        username = extract_username(line)
-
-        is_failed = any(
-            pattern in lower_line
-            for pattern in FAILED_PATTERNS
+    if not df.empty:
+        df["event_time"] = pd.to_datetime(
+            df["event_time"],
+            utc=True,
+            errors="coerce"
         )
 
-        is_success = any(
-            pattern in lower_line
-            for pattern in SUCCESS_PATTERNS
+        df["username"] = df["username"].fillna("Unknown")
+        df["source_ip"] = df["source_ip"].fillna("Unknown")
+
+    return df
+
+# ==========================================
+# THREAT ANALYSIS
+# ==========================================
+
+FAILED_TYPES = [
+    "SSH_FAILED_LOGIN"
+]
+
+SUCCESS_TYPES = [
+    "SSH_SUCCESS_LOGIN"
+]
+
+
+def analyze_threats(df):
+    if df.empty:
+        return pd.DataFrame()
+
+    now = pd.Timestamp.now(tz="UTC")
+    window_start = now - pd.Timedelta(minutes=10)
+
+    recent = df[
+        (df["event_time"] >= window_start)
+        & (df["source_ip"] != "Unknown")
+    ].copy()
+
+    findings = []
+
+    for ip, group in recent.groupby("source_ip"):
+        group = group.sort_values("event_time")
+
+        failed = group[
+            group["event_type"].isin(FAILED_TYPES)
+        ]
+
+        successful = group[
+            group["event_type"].isin(SUCCESS_TYPES)
+        ]
+
+        failed_count = len(failed)
+
+        usernames = set(
+            failed["username"].dropna().astype(str)
         )
+        usernames.discard("Unknown")
 
-        if is_failed:
-            ip_data[ip]["failed"] += 1
-            if username != "Unknown":
-                ip_data[ip]["users"].add(username)
+        success_after_failure = False
+        failure_seen = False
 
-        elif is_success:
-            ip_data[ip]["successful"] += 1
+        for _, event in group.iterrows():
+            if event["event_type"] in FAILED_TYPES:
+                failure_seen = True
 
-    rows = []
-    detections = []
+            if (
+                event["event_type"] in SUCCESS_TYPES
+                and failure_seen
+            ):
+                success_after_failure = True
 
-    for ip, data in ip_data.items():
-        failed = data["failed"]
-        successful = data["successful"]
-        unique_users = len(data["users"])
-
-        attack_type = "Normal Activity"
+        attack_type = "No detected pattern"
         severity = "Low"
-        reason = "No suspicious login pattern detected."
-        suspicious = False
+        reason = "No configured detection rule was triggered."
 
-        if failed >= threshold and unique_users >= 3:
+        if failed_count >= 5 and len(usernames) >= 3:
             attack_type = "Password Spraying"
-            severity = "High"
             reason = (
-                f"{failed} failed attempts involving "
-                f"{unique_users} different usernames."
+                f"{failed_count} failed attempts involving "
+                f"{len(usernames)} different usernames in 10 minutes."
             )
-            suspicious = True
+            severity = "Critical" if failed_count >= 20 else "High"
 
-        elif failed >= threshold:
+        elif failed_count >= 5:
             attack_type = "Brute Force"
             reason = (
-                f"{failed} failed login attempts "
-                f"reached the threshold of {threshold}."
+                f"{failed_count} failed login attempts "
+                "from the same IP in 10 minutes."
             )
-            suspicious = True
 
-            if failed >= 20:
+            if failed_count >= 20:
                 severity = "Critical"
-            elif failed >= 10:
+            elif failed_count >= 10:
                 severity = "High"
             else:
                 severity = "Medium"
 
-        row = {
-            "IP Address": ip,
-            "Failed Attempts": failed,
-            "Successful Logins": successful,
-            "Unique Users": unique_users,
-            "Attack Type": attack_type,
-            "Severity": severity,
-            "Status": "Suspicious" if suspicious else "Normal"
-        }
+        if success_after_failure:
+            if attack_type == "No detected pattern":
+                attack_type = "Successful Login After Failures"
+            else:
+                attack_type += " + Successful Login"
 
-        rows.append(row)
+            reason += (
+                " A successful login was recorded after "
+                "a failed login in the monitoring window."
+            )
 
-        if suspicious:
-            detections.append({
+            if severity == "Low":
+                severity = "High"
+
+        if attack_type != "No detected pattern":
+            findings.append({
                 "IP Address": ip,
-                "Failed Attempts": failed,
-                "Successful Logins": successful,
-                "Unique Users": unique_users,
+                "Failed Attempts": failed_count,
+                "Successful Logins": len(successful),
+                "Unique Usernames": len(usernames),
                 "Attack Type": attack_type,
                 "Severity": severity,
                 "Reason": reason
             })
 
-    result_df = pd.DataFrame(rows)
-
-    if not result_df.empty:
-        result_df = result_df.sort_values(
-            by="Failed Attempts",
-            ascending=False
-        )
-
-    return {
-        "data": result_df,
-        "detections": detections,
-        "total_lines": len(lines),
-        "failed": sum(x["failed"] for x in ip_data.values()),
-        "successful": sum(x["successful"] for x in ip_data.values()),
-        "suspicious": len(detections)
-    }
+    return pd.DataFrame(findings)
 
 # ==========================================
-# DASHBOARD PAGE
+# HEADER AND NAVIGATION
 # ==========================================
 
-if page == "Dashboard":
+st.markdown("""
+<div class="hero">
+    <h1>🛡️ CLOUD SECURITY CENTER</h1>
+    <p>
+        Live Security Monitoring | Threat Detection |
+        SSH Log Analysis
+    </p>
+</div>
+""", unsafe_allow_html=True)
 
+st.sidebar.title("🛡️ SECURITY CENTER")
+st.sidebar.success("Dashboard authenticated")
+
+page = st.sidebar.radio(
+    "NAVIGATION",
+    [
+        "Live Dashboard",
+        "Threat Investigation",
+        "Event Log",
+        "About System"
+    ]
+)
+
+st.sidebar.markdown("---")
+st.sidebar.caption("Automatic refresh: every 5 seconds")
+
+if st.sidebar.button("Logout"):
+    st.session_state.authenticated = False
+    st.rerun()
+
+# ==========================================
+# LIVE DASHBOARD
+# ==========================================
+
+@st.fragment(run_every="5s")
+def live_dashboard():
     st.markdown(
-        '<div class="section-title">📊 SECURITY DASHBOARD</div>',
+        '<div class="section-title">📊 LIVE SECURITY OVERVIEW</div>',
         unsafe_allow_html=True
     )
 
-    st.write(
-        "Upload a login log file to detect suspicious activities "
-        "and analyze IP addresses."
+    try:
+        df = load_events()
+    except Exception as error:
+        st.error(f"Unable to load events: {error}")
+        return
+
+    now = pd.Timestamp.now(tz="UTC")
+    last_24h = df[
+        df["event_time"] >= now - pd.Timedelta(hours=24)
+    ].copy() if not df.empty else df
+
+    threats = analyze_threats(df)
+
+    failed_count = (
+        last_24h["event_type"].isin(FAILED_TYPES).sum()
+        if not last_24h.empty else 0
     )
 
-    col1, col2 = st.columns([2, 1])
+    success_count = (
+        last_24h["event_type"].isin(SUCCESS_TYPES).sum()
+        if not last_24h.empty else 0
+    )
 
-    with col1:
-        uploaded_file = st.file_uploader(
-            "Upload Log File",
-            type=["txt", "log"]
-        )
+    total_events = len(last_24h)
+    suspicious_count = len(threats)
 
-    with col2:
-        threshold = st.slider(
-            "Detection Threshold",
-            min_value=3,
-            max_value=20,
-            value=5,
-            help="Minimum failed login attempts required for detection."
-        )
+    c1, c2, c3, c4 = st.columns(4)
 
-    if st.button("🔍 ANALYZE LOG FILE", use_container_width=True):
+    c1.metric("EVENTS / 24H", total_events)
+    c2.metric("FAILED LOGINS / 24H", int(failed_count))
+    c3.metric("SUCCESSFUL LOGINS / 24H", int(success_count))
+    c4.metric("SUSPICIOUS IPs / 10 MIN", suspicious_count)
 
-        if uploaded_file is None:
-            st.warning("Please upload a log file first.")
+    st.caption(
+        "The dashboard refreshes every 5 seconds. "
+        "Threat correlation uses a rolling 10-minute window."
+    )
 
-        else:
-            try:
-                content = uploaded_file.getvalue().decode(
-                    "utf-8",
-                    errors="replace"
-                )
+    st.markdown("---")
+    st.markdown(
+        '<div class="section-title">🚨 DETECTED THREATS</div>',
+        unsafe_allow_html=True
+    )
 
-                result = analyze_logs(content, threshold)
-
-                save_analysis(
-                    uploaded_file.name,
-                    result["total_lines"],
-                    result["failed"],
-                    result["successful"],
-                    result["detections"]
-                )
-
-                st.session_state.current_result = result
-                st.success("Log file analyzed and results saved successfully!")
-
-            except Exception as error:
-                st.error(f"Analysis failed: {error}")
-
-    result = st.session_state.current_result
-
-    if result is not None:
-
-        st.markdown("---")
-        st.markdown(
-            '<div class="section-title">📈 ANALYSIS OVERVIEW</div>',
-            unsafe_allow_html=True
-        )
-
-        c1, c2, c3, c4 = st.columns(4)
-
-        c1.metric("TOTAL LOG LINES", result["total_lines"])
-        c2.metric("FAILED ATTEMPTS", result["failed"])
-        c3.metric("SUCCESSFUL LOGINS", result["successful"])
-        c4.metric("SUSPICIOUS IPs", result["suspicious"])
-
-        st.markdown("---")
-        st.markdown(
-            '<div class="section-title">🚨 SECURITY ALERTS</div>',
-            unsafe_allow_html=True
-        )
-
-        if result["detections"]:
-
-            for item in result["detections"]:
-
-                message = (
-                    f"IP: {item['IP Address']} | "
-                    f"Attack: {item['Attack Type']} | "
-                    f"Failed Attempts: {item['Failed Attempts']} | "
-                    f"Severity: {item['Severity']}"
-                )
-
-                if item["Severity"] == "Critical":
-                    st.error("🔴 " + message)
-                elif item["Severity"] == "High":
-                    st.error("🟠 " + message)
-                else:
-                    st.warning("🟡 " + message)
-
-                st.caption(item["Reason"])
-
-        else:
-            st.success("No suspicious IP addresses detected.")
-
-        st.markdown("---")
-        st.markdown(
-            '<div class="section-title">🌐 IP ADDRESS ANALYSIS</div>',
-            unsafe_allow_html=True
-        )
-
-        if not result["data"].empty:
-
-            st.dataframe(
-                result["data"],
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.markdown("---")
-            st.markdown(
-                '<div class="section-title">📊 FAILED LOGIN CHART</div>',
-                unsafe_allow_html=True
-            )
-
-            chart_data = result["data"].set_index("IP Address")[
-                "Failed Attempts"
-            ]
-
-            st.bar_chart(chart_data)
-
-            st.markdown("---")
-            st.markdown(
-                '<div class="section-title">📥 DOWNLOAD SECURITY REPORT</div>',
-                unsafe_allow_html=True
-            )
-
-            csv_data = result["data"].to_csv(
-                index=False
-            ).encode("utf-8-sig")
-
-            st.download_button(
-                "⬇️ Download CSV Report",
-                data=csv_data,
-                file_name="security_analysis_report.csv",
-                mime="text/csv",
-                use_container_width=True
-            )
-
-        else:
-            st.info("No IP addresses found in the uploaded file.")
-
+    if threats.empty:
+        st.success("No configured threat pattern detected in the last 10 minutes.")
     else:
-        st.info(
-            "Upload a .txt or .log file, choose a detection threshold, "
-            "then click Analyze Log File."
-        )
+        for _, threat in threats.iterrows():
+            message = (
+                f"{threat['Attack Type']} | "
+                f"IP: {threat['IP Address']} | "
+                f"Severity: {threat['Severity']}"
+            )
 
-# ==========================================
-# ATTACK HISTORY PAGE
-# ==========================================
+            if threat["Severity"] == "Critical":
+                st.error(message)
+            elif threat["Severity"] == "High":
+                st.error(message)
+            else:
+                st.warning(message)
 
-elif page == "Attack History":
+            st.caption(threat["Reason"])
 
-    st.markdown(
-        '<div class="section-title">🚨 ATTACK HISTORY</div>',
-        unsafe_allow_html=True
-    )
-
-    st.write("Previously saved analysis records and security detections.")
-
-    history = get_analysis_history()
-    detections = get_detection_history()
-
-    if not history.empty:
-
-        st.subheader("Analysis Records")
         st.dataframe(
-            history,
+            threats,
             use_container_width=True,
             hide_index=True
         )
 
-        st.subheader("Detected Threats")
+    st.markdown("---")
+    st.markdown(
+        '<div class="section-title">📈 EVENT ACTIVITY</div>',
+        unsafe_allow_html=True
+    )
 
-        if not detections.empty:
+    if not last_24h.empty:
+        chart = (
+            last_24h.assign(
+                Hour=last_24h["event_time"].dt.floor("h")
+            )
+            .groupby(["Hour", "event_type"])
+            .size()
+            .unstack(fill_value=0)
+        )
+
+        st.line_chart(chart)
+
+        st.markdown(
+            '<div class="section-title">🕒 LATEST SECURITY EVENTS</div>',
+            unsafe_allow_html=True
+        )
+
+        display = last_24h[
+            [
+                "event_time",
+                "source_host",
+                "source_ip",
+                "username",
+                "event_type"
+            ]
+        ].head(30).copy()
+
+        display["event_time"] = (
+            display["event_time"].dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+        )
+
+        st.dataframe(
+            display,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        csv = last_24h.to_csv(index=False).encode("utf-8-sig")
+
+        st.download_button(
+            "⬇️ Download 24-hour Event Report",
+            data=csv,
+            file_name="cloud_ids_events_24h.csv",
+            mime="text/csv",
+            key="dashboard_download"
+        )
+
+    else:
+        st.info("No events have been received yet.")
+
+# ==========================================
+# THREAT INVESTIGATION
+# ==========================================
+
+if page == "Live Dashboard":
+    live_dashboard()
+
+elif page == "Threat Investigation":
+    st.markdown(
+        '<div class="section-title">🔎 THREAT INVESTIGATION</div>',
+        unsafe_allow_html=True
+    )
+
+    try:
+        df = load_events()
+        threats = analyze_threats(df)
+
+        if threats.empty:
+            st.success("No active threat pattern detected.")
+        else:
+            selected_ip = st.selectbox(
+                "Select suspicious IP",
+                threats["IP Address"].tolist()
+            )
+
+            selected = threats[
+                threats["IP Address"] == selected_ip
+            ].iloc[0]
+
+            a, b, c = st.columns(3)
+            a.metric("Failed Attempts", int(selected["Failed Attempts"]))
+            b.metric("Successful Logins", int(selected["Successful Logins"]))
+            c.metric("Unique Usernames", int(selected["Unique Usernames"]))
+
+            st.subheader("Detection Details")
+            st.write("**Attack Type:**", selected["Attack Type"])
+            st.write("**Severity:**", selected["Severity"])
+            st.write("**Reason:**", selected["Reason"])
+
+            related = df[df["source_ip"] == selected_ip].copy()
+            related["event_time"] = related["event_time"].dt.strftime(
+                "%Y-%m-%d %H:%M:%S UTC"
+            )
+
+            st.subheader("Related Events")
             st.dataframe(
-                detections,
+                related[
+                    [
+                        "event_time",
+                        "source_host",
+                        "username",
+                        "event_type",
+                        "raw_message"
+                    ]
+                ],
                 use_container_width=True,
                 hide_index=True
             )
-        else:
-            st.info("No suspicious activities have been recorded.")
 
-        st.download_button(
-            "⬇️ Download Attack History",
-            data=detections.to_csv(index=False).encode("utf-8-sig"),
-            file_name="attack_history.csv",
-            mime="text/csv"
-        )
-
-        st.markdown("---")
-
-        if st.button("🗑️ Clear All History"):
-            clear_history()
-            st.session_state.current_result = None
-            st.success("History cleared successfully.")
-            st.rerun()
-
-    else:
-        st.info("No analysis history available yet.")
+    except Exception as error:
+        st.error(f"Investigation error: {error}")
 
 # ==========================================
-# ABOUT SYSTEM PAGE
+# EVENT LOG
+# ==========================================
+
+elif page == "Event Log":
+    st.markdown(
+        '<div class="section-title">📚 SECURITY EVENT LOG</div>',
+        unsafe_allow_html=True
+    )
+
+    try:
+        df = load_events()
+
+        if df.empty:
+            st.info("No events received.")
+        else:
+            event_options = ["All"] + sorted(
+                df["event_type"].dropna().unique().tolist()
+            )
+
+            selected_type = st.selectbox(
+                "Filter by event type",
+                event_options
+            )
+
+            filtered = df.copy()
+
+            if selected_type != "All":
+                filtered = filtered[
+                    filtered["event_type"] == selected_type
+                ]
+
+            st.write(f"Events displayed: {len(filtered)}")
+
+            st.dataframe(
+                filtered,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.download_button(
+                "⬇️ Download All Events",
+                data=filtered.to_csv(index=False).encode("utf-8-sig"),
+                file_name="security_event_log.csv",
+                mime="text/csv"
+            )
+
+    except Exception as error:
+        st.error(f"Event log error: {error}")
+
+# ==========================================
+# ABOUT
 # ==========================================
 
 elif page == "About System":
-
     st.markdown(
         '<div class="section-title">ℹ️ ABOUT THE SYSTEM</div>',
         unsafe_allow_html=True
     )
 
     st.markdown("""
-    ## 🛡️ Cloud-Based Intrusion Detection System
+    ## Cloud-Based Intrusion Detection System
 
-    This application is designed to analyze security log files
-    and identify suspicious login activities.
+    This system receives SSH security events from an authorized
+    Linux log collector and analyzes them in a cloud database.
 
-    ### Main Features
+    ### Components
 
-    - Log file analysis.
-    - Failed and successful login detection.
-    - Brute Force attack indicators.
-    - Password Spraying indicators.
-    - Suspicious IP identification.
-    - Severity classification.
-    - Security dashboard and charts.
-    - SQLite analysis history.
-    - CSV report generation.
+    - Linux SSH log collector.
+    - Supabase cloud database.
+    - Streamlit security dashboard.
+    - Threat correlation engine.
 
-    ### Detection Logic
+    ### Detection Rules
 
-    An IP address is classified as suspicious when its failed
-    login attempts reach the configured threshold.
+    - Brute Force: at least five failed SSH logins from one IP
+      within ten minutes.
+    - Password Spraying: at least five failed SSH logins
+      involving at least three usernames from one IP
+      within ten minutes.
+    - Successful Login After Failures: a successful SSH login
+      occurs after a failed SSH login from the same IP
+      within the analysis window.
 
-    Password Spraying is indicated when repeated failed attempts
-    involve multiple different usernames.
+    ### Important Limitations
 
-    ### Technologies
-
-    - Python
-    - Streamlit
-    - Pandas
-    - SQLite
-    - Regular Expressions
-    - GitHub
-    - Streamlit Community Cloud
-
-    ### Current Limitations
-
-    - The system analyzes uploaded log files only.
-    - It does not monitor live network traffic.
-    - It does not automatically block IP addresses.
-    - Detection rules are based on configured thresholds.
-
-    ### Future Enhancements
-
-    - Real-time log monitoring.
-    - Machine Learning detection.
-    - Firewall integration.
-    - Advanced threat intelligence.
+    - Only SSH events recognized by the collector are analyzed.
+    - Detection rules are indicators, not proof of an attack.
+    - The system does not automatically block IP addresses.
+    - Live monitoring requires the Linux collector to remain running.
     """)
 
-# ==========================================
-# FOOTER
-# ==========================================
-
-st.markdown("""
-<div class="footer">
-    Cloud Security Center | Cyber Security Project
-    <br>
-    Intelligent Log Analysis and Intrusion Detection
-</div>
-""", unsafe_allow_html=True)
+st.markdown("---")
+st.caption("Cloud IDS | Live SSH Security Monitoring")
