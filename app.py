@@ -1,144 +1,100 @@
 import streamlit as st
 import pandas as pd
 from supabase import create_client
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone, timedelta
+from collections import Counter
 
-# ==========================================
-# PAGE CONFIG
-# ==========================================
-
+# ---------------- PAGE CONFIG ----------------
 st.set_page_config(
-    page_title="Cloud IDS | Live Security Center",
+    page_title="Cloud-Based IDS/IPS",
     page_icon="🛡️",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
 
-# ==========================================
-# DESIGN
-# ==========================================
-
+# ---------------- DESIGN ----------------
 st.markdown("""
 <style>
 .stApp {
-    background: #071321;
-    color: #FFFFFF;
+    background: #081525;
+    color: #ffffff;
 }
-.block-container {
-    max-width: 1500px;
-    padding-top: 2rem;
+[data-testid="stHeader"] {
+    background: #081525;
 }
-[data-testid="stSidebar"] {
-    background: #10243B;
+h1, h2, h3, p, label, span, div {
+    color: #ffffff;
 }
-[data-testid="stSidebar"] * {
-    color: white !important;
+.metric-card {
+    background: #10243b;
+    border: 1px solid #24415f;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 12px;
 }
-h1, h2, h3, p, label {
-    color: white;
+.metric-label {
+    color: #a9bfd5;
+    font-size: 14px;
 }
-.hero {
-    background: linear-gradient(120deg,#102B48,#126B9B);
-    border: 1px solid #287EAE;
-    border-radius: 16px;
-    padding: 25px;
-    margin-bottom: 20px;
+.metric-value {
+    color: #ffffff;
+    font-size: 30px;
+    font-weight: bold;
 }
-.hero h1 {
-    color: white;
-    margin-bottom: 5px;
+.alert-card {
+    background: #351c28;
+    border-left: 5px solid #ff5252;
+    border-radius: 8px;
+    padding: 14px;
+    margin: 8px 0;
 }
-.hero p {
-    color: #D7EAF7;
+.info-card {
+    background: #10243b;
+    border-left: 5px solid #39a9ff;
+    border-radius: 8px;
+    padding: 14px;
+    margin: 8px 0;
 }
-[data-testid="stMetric"] {
-    background: #142B45;
-    border: 1px solid #315574;
-    border-radius: 13px;
-    padding: 16px;
-}
-[data-testid="stMetricLabel"] {
-    color: #B9D5EA !important;
-}
-[data-testid="stMetricValue"] {
-    color: white !important;
-}
-.section-title {
-    color: #65C5FF;
-    font-size: 21px;
-    font-weight: 700;
-    margin: 20px 0 12px 0;
-}
-.stButton button, .stDownloadButton button {
-    background: #1769AA;
-    color: white;
-    border: 0;
-    border-radius: 9px;
-}
-hr {
-    border-color: #294764;
+div[data-testid="stDataFrame"] {
+    background: #10243b;
 }
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# AUTHENTICATION
-# ==========================================
-
+# ---------------- LOGIN ----------------
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
-try:
-    dashboard_password = st.secrets["DASHBOARD_PASSWORD"]
-except Exception:
-    st.error(
-        "Dashboard password is not configured. "
-        "Add DASHBOARD_PASSWORD in Streamlit Cloud Secrets."
-    )
-    st.stop()
+st.title("🛡️ Cloud-Based IDS/IPS")
+st.caption("Live SSH Security Monitoring & Threat Analysis")
 
 if not st.session_state.authenticated:
-    st.markdown("""
-    <div class="hero">
-        <h1>🛡️ CLOUD SECURITY CENTER</h1>
-        <p>Secure access to the live intrusion detection dashboard.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    entered_password = st.text_input(
-        "Dashboard Password",
-        type="password"
-    )
+    st.subheader("Dashboard Login")
+    password = st.text_input("Enter Dashboard Password", type="password")
 
     if st.button("Login", use_container_width=True):
-        if entered_password == dashboard_password:
+        if password == st.secrets["DASHBOARD_PASSWORD"]:
             st.session_state.authenticated = True
             st.rerun()
         else:
-            st.error("Incorrect password.")
+            st.error("Incorrect password")
 
     st.stop()
 
-# ==========================================
-# SUPABASE CONNECTION
-# ==========================================
-
+# ---------------- DATABASE CONNECTION ----------------
 @st.cache_resource
 def get_database():
-    url = st.secrets["SUPABASE_URL"]
-    key = st.secrets["SUPABASE_KEY"]
-    return create_client(url, key)
+    return create_client(
+        st.secrets["SUPABASE_URL"],
+        st.secrets["SUPABASE_KEY"]
+    )
 
 try:
     db = get_database()
 except Exception as error:
-    st.error(f"Database connection error: {error}")
+    st.error(f"Database connection failed: {error}")
     st.stop()
 
-# ==========================================
-# LOAD EVENTS
-# ==========================================
-
+# ---------------- DATA ----------------
 def load_events():
     response = (
         db.table("security_events")
@@ -147,456 +103,334 @@ def load_events():
         .limit(2000)
         .execute()
     )
+    return pd.DataFrame(response.data or [])
 
-    rows = response.data or []
-    df = pd.DataFrame(rows)
+# ---------------- DETECTION ----------------
+def analyze_events(data):
+    if data.empty:
+        return [], pd.DataFrame()
 
-    if not df.empty:
-        df["event_time"] = pd.to_datetime(
-            df["event_time"],
-            utc=True,
-            errors="coerce"
-        )
+    df = data.copy()
+    df["event_time"] = pd.to_datetime(
+        df["event_time"], utc=True, errors="coerce"
+    )
+    df = df.dropna(subset=["event_time"])
 
-        df["username"] = df["username"].fillna("Unknown")
-        df["source_ip"] = df["source_ip"].fillna("Unknown")
+    now = datetime.now(timezone.utc)
+    recent = df[df["event_time"] >= now - timedelta(minutes=10)]
 
-    return df
+    alerts = []
 
-# ==========================================
-# THREAT ANALYSIS
-# ==========================================
+    failed = recent[recent["event_type"] == "FAILED_LOGIN"]
 
-FAILED_TYPES = [
-    "SSH_FAILED_LOGIN"
-]
+    for ip, group in failed.groupby("source_ip"):
+        count = len(group)
+        usernames = group["username"].dropna().nunique()
 
-SUCCESS_TYPES = [
-    "SSH_SUCCESS_LOGIN"
-]
+        if count >= 5:
+            severity = "Critical" if count >= 10 else "High"
 
-
-def analyze_threats(df):
-    if df.empty:
-        return pd.DataFrame()
-
-    now = pd.Timestamp.now(tz="UTC")
-    window_start = now - pd.Timedelta(minutes=10)
-
-    recent = df[
-        (df["event_time"] >= window_start)
-        & (df["source_ip"] != "Unknown")
-    ].copy()
-
-    findings = []
-
-    for ip, group in recent.groupby("source_ip"):
-        group = group.sort_values("event_time")
-
-        failed = group[
-            group["event_type"].isin(FAILED_TYPES)
-        ]
-
-        successful = group[
-            group["event_type"].isin(SUCCESS_TYPES)
-        ]
-
-        failed_count = len(failed)
-
-        usernames = set(
-            failed["username"].dropna().astype(str)
-        )
-        usernames.discard("Unknown")
-
-        success_after_failure = False
-        failure_seen = False
-
-        for _, event in group.iterrows():
-            if event["event_type"] in FAILED_TYPES:
-                failure_seen = True
-
-            if (
-                event["event_type"] in SUCCESS_TYPES
-                and failure_seen
-            ):
-                success_after_failure = True
-
-        attack_type = "No detected pattern"
-        severity = "Low"
-        reason = "No configured detection rule was triggered."
-
-        if failed_count >= 5 and len(usernames) >= 3:
-            attack_type = "Password Spraying"
-            reason = (
-                f"{failed_count} failed attempts involving "
-                f"{len(usernames)} different usernames in 10 minutes."
-            )
-            severity = "Critical" if failed_count >= 20 else "High"
-
-        elif failed_count >= 5:
-            attack_type = "Brute Force"
-            reason = (
-                f"{failed_count} failed login attempts "
-                "from the same IP in 10 minutes."
-            )
-
-            if failed_count >= 20:
-                severity = "Critical"
-            elif failed_count >= 10:
-                severity = "High"
-            else:
-                severity = "Medium"
-
-        if success_after_failure:
-            if attack_type == "No detected pattern":
-                attack_type = "Successful Login After Failures"
-            else:
-                attack_type += " + Successful Login"
-
-            reason += (
-                " A successful login was recorded after "
-                "a failed login in the monitoring window."
-            )
-
-            if severity == "Low":
-                severity = "High"
-
-        if attack_type != "No detected pattern":
-            findings.append({
+            alerts.append({
                 "IP Address": ip,
-                "Failed Attempts": failed_count,
-                "Successful Logins": len(successful),
-                "Unique Usernames": len(usernames),
-                "Attack Type": attack_type,
-                "Severity": severity,
-                "Reason": reason
+                "Alert": "Brute Force Attack",
+                "Failed Attempts": count,
+                "Different Usernames": usernames,
+                "Severity": severity
             })
 
-    return pd.DataFrame(findings)
+        if count >= 5 and usernames >= 3:
+            alerts.append({
+                "IP Address": ip,
+                "Alert": "Possible Password Spraying",
+                "Failed Attempts": count,
+                "Different Usernames": usernames,
+                "Severity": "High"
+            })
 
-# ==========================================
-# HEADER AND NAVIGATION
-# ==========================================
+    successful = recent[recent["event_type"] == "SUCCESS_LOGIN"]
 
-st.markdown("""
-<div class="hero">
-    <h1>🛡️ CLOUD SECURITY CENTER</h1>
-    <p>
-        Live Security Monitoring | Threat Detection |
-        SSH Log Analysis
-    </p>
-</div>
-""", unsafe_allow_html=True)
+    for ip in successful["source_ip"].dropna().unique():
+        failed_before = failed[failed["source_ip"] == ip]
 
-st.sidebar.title("🛡️ SECURITY CENTER")
-st.sidebar.success("Dashboard authenticated")
+        if not failed_before.empty:
+            alerts.append({
+                "IP Address": ip,
+                "Alert": "Successful Login After Failures",
+                "Failed Attempts": len(failed_before),
+                "Different Usernames":
+                    failed_before["username"].dropna().nunique(),
+                "Severity": "High"
+            })
 
+    return alerts, df
+
+# ---------------- SIDEBAR ----------------
+st.sidebar.title("🛡️ Navigation")
 page = st.sidebar.radio(
-    "NAVIGATION",
-    [
-        "Live Dashboard",
-        "Threat Investigation",
-        "Event Log",
-        "About System"
-    ]
+    "Choose Page",
+    ["Live Dashboard", "Threat Investigation", "Event Logs", "About System"]
 )
-
-st.sidebar.markdown("---")
-st.sidebar.caption("Automatic refresh: every 5 seconds")
 
 if st.sidebar.button("Logout"):
     st.session_state.authenticated = False
     st.rerun()
 
-# ==========================================
-# LIVE DASHBOARD
-# ==========================================
+st.sidebar.markdown("---")
+st.sidebar.caption("Cloud IDS/IPS Monitoring System")
+st.sidebar.caption("Refresh interval: 5 seconds")
 
+# ---------------- LIVE DASHBOARD ----------------
 @st.fragment(run_every="5s")
 def live_dashboard():
-    st.markdown(
-        '<div class="section-title">📊 LIVE SECURITY OVERVIEW</div>',
-        unsafe_allow_html=True
-    )
+    st.subheader("📡 Live Security Dashboard")
 
     try:
         df = load_events()
     except Exception as error:
-        st.error(f"Unable to load events: {error}")
+        st.error(f"Could not load events: {error}")
         return
 
-    now = pd.Timestamp.now(tz="UTC")
-    last_24h = df[
-        df["event_time"] >= now - pd.Timedelta(hours=24)
-    ].copy() if not df.empty else df
+    if df.empty:
+        st.info("Waiting for security events from Ubuntu Collector...")
+        return
 
-    threats = analyze_threats(df)
+    alerts, data = analyze_events(df)
 
-    failed_count = (
-        last_24h["event_type"].isin(FAILED_TYPES).sum()
-        if not last_24h.empty else 0
-    )
+    now = datetime.now(timezone.utc)
+    last24 = data[
+        data["event_time"] >= now - timedelta(hours=24)
+    ]
 
-    success_count = (
-        last_24h["event_type"].isin(SUCCESS_TYPES).sum()
-        if not last_24h.empty else 0
-    )
+    failed24 = last24[
+        last24["event_type"] == "FAILED_LOGIN"
+    ]
 
-    total_events = len(last_24h)
-    suspicious_count = len(threats)
+    success24 = last24[
+        last24["event_type"] == "SUCCESS_LOGIN"
+    ]
 
+    suspicious_ips = len(set(
+        alert["IP Address"] for alert in alerts
+    ))
+
+    # Metrics
     c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric("EVENTS / 24H", total_events)
-    c2.metric("FAILED LOGINS / 24H", int(failed_count))
-    c3.metric("SUCCESSFUL LOGINS / 24H", int(success_count))
-    c4.metric("SUSPICIOUS IPs / 10 MIN", suspicious_count)
+    metrics = [
+        (c1, "Events in 24 Hours", len(last24)),
+        (c2, "Failed Logins", len(failed24)),
+        (c3, "Successful Logins", len(success24)),
+        (c4, "Suspicious IPs", suspicious_ips)
+    ]
+
+    for column, label, value in metrics:
+        with column:
+            st.markdown(
+                f"""<div class="metric-card">
+                <div class="metric-label">{label}</div>
+                <div class="metric-value">{value}</div>
+                </div>""",
+                unsafe_allow_html=True
+            )
+
+    st.markdown("---")
+
+    # Alerts
+    st.subheader("🚨 Threat Detection Alerts")
+
+    if alerts:
+        for alert in alerts:
+            st.markdown(
+                f"""<div class="alert-card">
+                <b>{alert['Alert']}</b><br>
+                IP: {alert['IP Address']}<br>
+                Failed Attempts: {alert['Failed Attempts']}<br>
+                Different Usernames: {alert['Different Usernames']}<br>
+                Severity: {alert['Severity']}
+                </div>""",
+                unsafe_allow_html=True
+            )
+    else:
+        st.success("No suspicious SSH activity detected in the last 10 minutes.")
+
+    st.markdown("---")
+
+    # Event distribution
+    left, right = st.columns(2)
+
+    with left:
+        st.subheader("📊 Event Distribution")
+        counts = data["event_type"].value_counts()
+        if not counts.empty:
+            st.bar_chart(counts)
+
+    with right:
+        st.subheader("🌐 Top Source IPs")
+        ip_counts = (
+            data.groupby("source_ip")
+            .size()
+            .sort_values(ascending=False)
+            .head(10)
+        )
+        if not ip_counts.empty:
+            st.bar_chart(ip_counts)
+
+    st.markdown("---")
+    st.subheader("🕒 Latest Security Events")
+
+    display = data.head(20).copy()
+    display["event_time"] = display["event_time"].dt.strftime(
+        "%Y-%m-%d %H:%M:%S UTC"
+    )
+
+    columns = [
+        "event_time", "source_ip", "username",
+        "event_type", "severity", "source_host"
+    ]
+
+    st.dataframe(
+        display[columns],
+        use_container_width=True,
+        hide_index=True
+    )
 
     st.caption(
-        "The dashboard refreshes every 5 seconds. "
-        "Threat correlation uses a rolling 10-minute window."
+        f"Last dashboard update: "
+        f"{datetime.now().strftime('%H:%M:%S')}"
     )
 
-    st.markdown("---")
-    st.markdown(
-        '<div class="section-title">🚨 DETECTED THREATS</div>',
-        unsafe_allow_html=True
-    )
+# ---------------- THREAT INVESTIGATION ----------------
+def threat_investigation():
+    st.subheader("🔎 Threat Investigation")
 
-    if threats.empty:
-        st.success("No configured threat pattern detected in the last 10 minutes.")
+    try:
+        df = load_events()
+    except Exception as error:
+        st.error(f"Database error: {error}")
+        return
+
+    if df.empty:
+        st.info("No events available.")
+        return
+
+    alerts, data = analyze_events(df)
+
+    if not alerts:
+        st.success("No active threats detected in the last 10 minutes.")
     else:
-        for _, threat in threats.iterrows():
-            message = (
-                f"{threat['Attack Type']} | "
-                f"IP: {threat['IP Address']} | "
-                f"Severity: {threat['Severity']}"
-            )
-
-            if threat["Severity"] == "Critical":
-                st.error(message)
-            elif threat["Severity"] == "High":
-                st.error(message)
-            else:
-                st.warning(message)
-
-            st.caption(threat["Reason"])
-
         st.dataframe(
-            threats,
+            pd.DataFrame(alerts),
             use_container_width=True,
             hide_index=True
         )
 
-    st.markdown("---")
-    st.markdown(
-        '<div class="section-title">📈 EVENT ACTIVITY</div>',
-        unsafe_allow_html=True
+    ip_list = sorted(
+        data["source_ip"].dropna().unique().tolist()
     )
 
-    if not last_24h.empty:
-        chart = (
-            last_24h.assign(
-                Hour=last_24h["event_time"].dt.floor("h")
-            )
-            .groupby(["Hour", "event_type"])
-            .size()
-            .unstack(fill_value=0)
-        )
+    selected_ip = st.selectbox("Select IP Address", ip_list)
 
-        st.line_chart(chart)
+    related = data[data["source_ip"] == selected_ip].copy()
 
-        st.markdown(
-            '<div class="section-title">🕒 LATEST SECURITY EVENTS</div>',
-            unsafe_allow_html=True
-        )
-
-        display = last_24h[
-            [
-                "event_time",
-                "source_host",
-                "source_ip",
-                "username",
-                "event_type"
-            ]
-        ].head(30).copy()
-
-        display["event_time"] = (
-            display["event_time"].dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-        )
-
-        st.dataframe(
-            display,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        csv = last_24h.to_csv(index=False).encode("utf-8-sig")
-
-        st.download_button(
-            "⬇️ Download 24-hour Event Report",
-            data=csv,
-            file_name="cloud_ids_events_24h.csv",
-            mime="text/csv",
-            key="dashboard_download"
-        )
-
-    else:
-        st.info("No events have been received yet.")
-
-# ==========================================
-# THREAT INVESTIGATION
-# ==========================================
-
-if page == "Live Dashboard":
-    live_dashboard()
-
-elif page == "Threat Investigation":
-    st.markdown(
-        '<div class="section-title">🔎 THREAT INVESTIGATION</div>',
-        unsafe_allow_html=True
+    st.markdown(f"### Investigation: {selected_ip}")
+    st.write("Total Events:", len(related))
+    st.write(
+        "Failed Attempts:",
+        len(related[related["event_type"] == "FAILED_LOGIN"])
     )
+    st.write(
+        "Successful Logins:",
+        len(related[related["event_type"] == "SUCCESS_LOGIN"])
+    )
+    st.write(
+        "Usernames:",
+        ", ".join(sorted(related["username"].dropna().unique()))
+    )
+
+    st.dataframe(
+        related.sort_values("event_time", ascending=False),
+        use_container_width=True,
+        hide_index=True
+    )
+
+# ---------------- EVENT LOGS ----------------
+def event_logs():
+    st.subheader("📋 Complete Event Logs")
 
     try:
         df = load_events()
-        threats = analyze_threats(df)
-
-        if threats.empty:
-            st.success("No active threat pattern detected.")
-        else:
-            selected_ip = st.selectbox(
-                "Select suspicious IP",
-                threats["IP Address"].tolist()
-            )
-
-            selected = threats[
-                threats["IP Address"] == selected_ip
-            ].iloc[0]
-
-            a, b, c = st.columns(3)
-            a.metric("Failed Attempts", int(selected["Failed Attempts"]))
-            b.metric("Successful Logins", int(selected["Successful Logins"]))
-            c.metric("Unique Usernames", int(selected["Unique Usernames"]))
-
-            st.subheader("Detection Details")
-            st.write("**Attack Type:**", selected["Attack Type"])
-            st.write("**Severity:**", selected["Severity"])
-            st.write("**Reason:**", selected["Reason"])
-
-            related = df[df["source_ip"] == selected_ip].copy()
-            related["event_time"] = related["event_time"].dt.strftime(
-                "%Y-%m-%d %H:%M:%S UTC"
-            )
-
-            st.subheader("Related Events")
-            st.dataframe(
-                related[
-                    [
-                        "event_time",
-                        "source_host",
-                        "username",
-                        "event_type",
-                        "raw_message"
-                    ]
-                ],
-                use_container_width=True,
-                hide_index=True
-            )
-
     except Exception as error:
-        st.error(f"Investigation error: {error}")
+        st.error(f"Database error: {error}")
+        return
 
-# ==========================================
-# EVENT LOG
-# ==========================================
+    if df.empty:
+        st.info("No logs available.")
+        return
 
-elif page == "Event Log":
-    st.markdown(
-        '<div class="section-title">📚 SECURITY EVENT LOG</div>',
-        unsafe_allow_html=True
+    event_types = ["All"] + sorted(
+        df["event_type"].dropna().unique().tolist()
     )
 
-    try:
-        df = load_events()
+    selected = st.selectbox("Filter by Event Type", event_types)
 
-        if df.empty:
-            st.info("No events received.")
-        else:
-            event_options = ["All"] + sorted(
-                df["event_type"].dropna().unique().tolist()
-            )
+    if selected != "All":
+        df = df[df["event_type"] == selected]
 
-            selected_type = st.selectbox(
-                "Filter by event type",
-                event_options
-            )
+    st.write("Records:", len(df))
 
-            filtered = df.copy()
-
-            if selected_type != "All":
-                filtered = filtered[
-                    filtered["event_type"] == selected_type
-                ]
-
-            st.write(f"Events displayed: {len(filtered)}")
-
-            st.dataframe(
-                filtered,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            st.download_button(
-                "⬇️ Download All Events",
-                data=filtered.to_csv(index=False).encode("utf-8-sig"),
-                file_name="security_event_log.csv",
-                mime="text/csv"
-            )
-
-    except Exception as error:
-        st.error(f"Event log error: {error}")
-
-# ==========================================
-# ABOUT
-# ==========================================
-
-elif page == "About System":
-    st.markdown(
-        '<div class="section-title">ℹ️ ABOUT THE SYSTEM</div>',
-        unsafe_allow_html=True
+    st.dataframe(
+        df,
+        use_container_width=True,
+        hide_index=True
     )
+
+    csv = df.to_csv(index=False).encode("utf-8")
+
+    st.download_button(
+        "⬇️ Download CSV Report",
+        csv,
+        "security_events_report.csv",
+        "text/csv",
+        use_container_width=True
+    )
+
+# ---------------- ABOUT ----------------
+def about_system():
+    st.subheader("ℹ️ About Cloud-Based IDS/IPS")
 
     st.markdown("""
-    ## Cloud-Based Intrusion Detection System
+    ### Project Overview
+    A cloud-connected SSH security monitoring prototype.
 
-    This system receives SSH security events from an authorized
-    Linux log collector and analyzes them in a cloud database.
-
-    ### Components
-
-    - Linux SSH log collector.
-    - Supabase cloud database.
-    - Streamlit security dashboard.
-    - Threat correlation engine.
+    ### System Architecture
+    1. Ubuntu generates SSH authentication logs.
+    2. Python Collector reads new SSH events.
+    3. Events are sent securely to Supabase.
+    4. Streamlit retrieves and displays events.
+    5. Detection rules identify suspicious activity.
 
     ### Detection Rules
-
-    - Brute Force: at least five failed SSH logins from one IP
+    - Brute Force: Five or more failed attempts from one IP
       within ten minutes.
-    - Password Spraying: at least five failed SSH logins
-      involving at least three usernames from one IP
-      within ten minutes.
-    - Successful Login After Failures: a successful SSH login
-      occurs after a failed SSH login from the same IP
-      within the analysis window.
+    - Password Spraying: Five or more failures from one IP
+      involving at least three usernames.
+    - Successful Login After Failures: A successful login
+      from an IP that also had failures within the same window.
 
     ### Important Limitations
-
-    - Only SSH events recognized by the collector are analyzed.
-    - Detection rules are indicators, not proof of an attack.
-    - The system does not automatically block IP addresses.
-    - Live monitoring requires the Linux collector to remain running.
+    - Monitors SSH authentication logs, not all network traffic.
+    - Uses rule-based detection, not machine learning.
+    - Does not automatically block attacker IP addresses.
+    - The five-attempt threshold is an experimental rule.
+    - This is an educational prototype, not a production IPS.
     """)
 
-st.markdown("---")
-st.caption("Cloud IDS | Live SSH Security Monitoring")
+# ---------------- PAGE ROUTING ----------------
+if page == "Live Dashboard":
+    live_dashboard()
+elif page == "Threat Investigation":
+    threat_investigation()
+elif page == "Event Logs":
+    event_logs()
+elif page == "About System":
+    about_system()
