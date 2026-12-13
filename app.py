@@ -6,7 +6,7 @@ from collections import Counter
 
 # ---------------- PAGE CONFIG ----------------
 st.set_page_config(
-    page_title="Cloud-Based IDS/IPS",
+    page_title="Cloud-Based SSH Intrusion Detection and Monitoring System",
     page_icon="🛡️",
     layout="wide"
 )
@@ -64,7 +64,7 @@ div[data-testid="stDataFrame"] {
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
-st.title("🛡️ Cloud-Based IDS/IPS")
+st.title("🛡️ Cloud-Based SSH Intrusion Detection and Monitoring System")
 st.caption("Live SSH Security Monitoring & Threat Analysis")
 
 if not st.session_state.authenticated:
@@ -176,7 +176,7 @@ if st.sidebar.button("Logout"):
     st.rerun()
 
 st.sidebar.markdown("---")
-st.sidebar.caption("Cloud IDS/IPS Monitoring System")
+st.sidebar.caption("Cloud-Based SSH Monitoring System")
 st.sidebar.caption("Refresh interval: 5 seconds")
 
 # ---------------- LIVE DASHBOARD ----------------
@@ -396,7 +396,7 @@ def event_logs():
 
 # ---------------- ABOUT ----------------
 def about_system():
-    st.subheader("ℹ️ About Cloud-Based IDS/IPS")
+    st.subheader("ℹ️ About Cloud-Based SSH Intrusion Detection and Monitoring System")
 
     st.markdown("""
     ### Project Overview
@@ -422,7 +422,7 @@ def about_system():
     - Uses rule-based detection, not machine learning.
     - Does not automatically block attacker IP addresses.
     - The five-attempt threshold is an experimental rule.
-    - This is an educational prototype, not a production IPS.
+    - This is an educational monitoring prototype, not an IPS.
     """)
 
 # ---------------- PAGE ROUTING ----------------
